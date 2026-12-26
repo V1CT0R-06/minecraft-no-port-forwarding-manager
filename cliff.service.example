@@ -1,0 +1,29 @@
+[Unit]
+Description=Cliff Minecraft Server Manager
+Documentation=https://getcliff.dev/docs
+Wants=network-online.target netbird.service
+After=network-online.target netbird.service
+
+[Service]
+Type=simple
+User=cliff
+Group=cliff
+WorkingDirectory=/opt/cliff
+Environment=HOME=/var/lib/cliff
+Environment=CLIFF_MEMORY_LIMIT_MB=256
+ExecStart=/opt/cliff/cliff daemon --host 0.0.0.0 --port 8080 --data-dir /var/lib/cliff --server-root /srv/cliff/servers --web-dir /opt/cliff/web
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=120s
+KillSignal=SIGTERM
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cliff /srv/cliff
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

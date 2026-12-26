@@ -1,226 +1,271 @@
-# Minecraft No-Port-Forwarding Manager
+# Minecraft without port forwarding, managed with Cliff
 
-A small tool for creating and managing Minecraft servers without router port forwarding.
+This repository documents a small Minecraft homelab built around
+[Cliff](https://getcliff.dev/). Cliff manages the servers, console, players,
+files, backups and Playit agent from one web page.
 
-Licensed under the MIT License. You may use, change, and share it.
+There is no custom panel in this repository. Install Cliff from its official
+release or installer. Do not copy Cliff into this repository.
 
-Project: https://github.com/V1CT0R-06/minecraft-no-port-forwarding-manager
-
-It uses only:
-
-- Python 3 and Flask;
-- Jinja HTML templates;
-- one normal CSS file;
-- minimal vanilla JavaScript;
-- Docker's Python SDK, `psutil`, and a small RCON library.
-
-There is no Node.js, npm, frontend framework, database, Redis, WebSocket service, or build step.
-
-## What it does
-
-- monitors host CPU, RAM, swap, disk, uptime, and Playit;
-- includes an on-demand Internet download and upload speed test;
-- discovers configured Java memory and actual Docker resource use;
-- starts, stops, and restarts registered Minecraft containers;
-- displays players, Paper TPS/MSPT, logs, and RCON results;
-- manages whitelists without editing `whitelist.json`;
-- safely reviews and applies Java memory changes;
-- creates persistent Vanilla, Paper, Fabric, Forge, and NeoForge servers;
-- removes panel-created servers while archiving their files for recovery;
-- removes imported containers while preserving their worlds and Compose files;
-- lists recoverable archives and can permanently delete a selected archive;
-- displays Minecraft, server software, and detected Pixelmon versions;
-- lists stable Paper versions from PaperMC's official API;
-- creates verified full-data backups before any Paper version upgrade;
-- updates the persistent Compose version and verifies Minecraft after startup;
-- restores a pre-upgrade backup instead of directly downgrading an upgraded world;
-- guides Playit tunnel setup;
-- generates and verifies DNS-only CNAME and Minecraft SRV records;
-- works with any number of servers registered in a simple JSON file.
-
-## Start here
-
-After installing the panel, sign in and open **Tutorial** in the top navigation. It contains a complete beginner-oriented guide covering:
-
-1. architecture and requirements;
-2. official Docker installation;
-3. panel and systemd deployment;
-4. login setup;
-5. importing or creating servers;
-6. Playit and domain setup;
-7. whitelist, console, and logs;
-8. memory changes and backups;
-9. updates, troubleshooting, and safe sharing.
-
-## Quick development setup
-
-```bash
-git clone https://github.com/V1CT0R-06/minecraft-no-port-forwarding-manager.git minecraft-panel
-cd minecraft-panel
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env
-cp config/servers.example.json config/servers.json
-.venv/bin/pytest
-.venv/bin/python app.py
-```
-
-The panel can also start without `config/servers.json`; it will show an empty dashboard and create the registry when the first server is created.
-
-Open `.env` and choose your login:
+## How connections work
 
 ```text
-PANEL_USERNAME=admin
-PANEL_PASSWORD=choose-a-long-password
+Friend's Minecraft client
+  -> minecraft.example.com
+  -> DNS-only CNAME and Minecraft SRV record
+  -> Playit public relay
+  -> Playit agent managed by Cliff
+  -> local Minecraft port
+  -> the active Minecraft server
 ```
 
-The `.env` file is ignored by Git. Do not publish it.
+No router port forwarding is required. Friends do not need NetBird. NetBird is
+only the private route used by the administrator to open Cliff.
 
-## Configuration
+## Current Mangualde installation
 
-Personal runtime settings are deliberately ignored by Git:
-
-- `.env` contains login and machine-specific settings;
-- `config/servers.json` contains the local server registry;
-- `/etc/minecraft-panel/minecraft.env` contains the shared Minecraft RCON secret;
-- `/srv/minecraft/servers/` contains panel-created Compose projects and worlds.
-
-Share the example files instead:
-
-- `.env.example`;
-- `config/servers.example.json`;
-- `deploy/minecraft-panel.service.example`.
-
-Before publishing, inspect Git history as well as the current files. Deleting a private runtime file in a later commit does not remove it from old commits. The safest public release is a fresh repository created from a sanitized working tree.
-
-Important environment variables:
-
-| Variable | Purpose |
-|---|---|
-| `PANEL_USERNAME` | Single administrator username |
-| `PANEL_PASSWORD` | Single administrator password |
-| `MINECRAFT_DNS_ZONE` | Your DNS zone, such as `example.com` |
-| `MINECRAFT_SERVER_ROOT` | Parent directory for new servers |
-| `MINECRAFT_SHARED_ENV_FILE` | Secret environment file used by new Minecraft containers |
-| `PANEL_BACKUP_ROOT` | Optional backup location; defaults to the systemd state directory |
-
-## Code map
-
-- `app.py` — Flask setup, login, CSRF protection, pages, and API routes.
-- `docker_manager.py` — registered-container inspection and control.
-- `minecraft.py` — RCON commands and response parsing.
-- `server_manager.py` — validation, port allocation, Compose generation, and server creation.
-- `system_info.py` — live host resource and Playit status.
-- `network_manager.py` — read-only DNS inspection and record guidance.
-- `version_manager.py` — Paper versions, full backups, upgrades, checks, and restores.
-- `templates/` — server-rendered HTML pages.
-- `static/style.css` — the entire visual design.
-- `static/*.js` — small browser-side refresh and form helpers.
-- `tests/` — tests that use mocks and temporary directories instead of live worlds.
-
-The Python code favors plain functions over class hierarchies.
-
-## Security model
-
-Docker access is effectively root access. The production service runs as a dedicated non-login account and receives the Docker supplementary group. The application accepts only server IDs registered in `config/servers.json`; it never accepts arbitrary Docker container names.
-
-The panel:
-
-- does not expose a Linux shell;
-- does not insert browser input into shell commands;
-- does not expose Docker over TCP;
-- does not store RCON, Playit, Cloudflare, or login secrets in JSON;
-- does not modify Playit tunnels or Cloudflare records automatically;
-- should remain private on LAN, NetBird, or another trusted VPN.
-
-Authentication is still required on a private network.
-
-## Persistent server layout
-
-Panel-created servers remain understandable without the panel:
+The installed layout is:
 
 ```text
-/srv/minecraft/servers/
-└── creative/
-    ├── compose.yaml
-    └── data/
+/opt/cliff/                 Cliff 0.3.3 program and web files
+/var/lib/cliff/             Cliff settings, database and Playit agent
+/srv/cliff/servers/Paper/   complete Paper installation and world
+/srv/cliff/servers/Pixelmon complete Pixelmon installation and world
+/srv/minecraft/backups/     retained gameplay recovery backups
 ```
 
-The host-only port binding looks like `127.0.0.1:25565:25565`. Playit on the same host can reach it, but it is not published to the LAN or router.
-
-## Public connection path
+Cliff runs as the unprivileged `cliff` account through `cliff.service`. The
+dashboard is available privately at:
 
 ```text
-Player
-  → server.example.com
-  → DNS-only CNAME and Minecraft SRV
-  → Playit public relay
-  → Playit agent on the homelab
-  → 127.0.0.1:unique-port
-  → Docker port mapping
-  → Minecraft container:25565
+http://100.96.58.169:8080
 ```
 
-The DHCP LAN address does not matter to friends. NetBird is separate private access. Router port forwarding and Cloudflare Tunnel are not used.
+That address is the machine's NetBird address. It is not a public website.
 
-## Running and updating
+### Servers
 
-Development:
+| Server | Software | Java | Memory | Local port | Whitelist |
+|---|---|---:|---:|---:|---|
+| Paper | Minecraft 26.2, Paper build 120 | 25 | 1–5 GiB | 25565 | disabled; five saved entries retained |
+| Pixelmon | Minecraft 1.21.1, NeoForge 21.1.200, Pixelmon/TCG 9.3.16 | 21 | 1–5 GiB | 25566 | disabled; five saved entries retained |
+
+Only one server is intended to run at a time. Cliff's dashboard blocks the
+normal Start button while another server runs. Cliff 0.3.3 does not enforce
+that rule against a deliberately crafted API request, so use the dashboard.
+
+The 1 GiB minimum avoids reserving the full heap at startup. The 5 GiB maximum
+leaves room on this 8 GB host for Linux, Cliff, Playit, NetBird and Java native
+memory. Recheck these values after moving to different hardware.
+
+Pixelmon's exact mod files are kept in its server folder. Do not update
+Minecraft, NeoForge or either Pixelmon JAR independently.
+
+### Public addresses
+
+| Server | Address | Local destination | DNS SRV target |
+|---|---|---|---|
+| Paper | `minecraft.victormorais.fyi` | `127.0.0.1:25565` | `body-essay.gl.at.ply.gg:32915` |
+| Pixelmon | `pixelmon.victormorais.fyi` | `127.0.0.1:25566` | `voice-designers.gl.at.ply.gg:32940` |
+
+The matching host records are DNS-only CNAMEs to the assigned `joinmc.link`
+names. The `_minecraft._tcp` SRV records contain the Playit host and port.
+Never enable Cloudflare's orange-cloud HTTP proxy for Minecraft records.
+
+LAN DHCP changes do not affect friends because Playit makes the outbound
+connection. NetBird is independent of Playit and is only for private
+administration.
+
+## Fresh Linux installation
+
+Use a 64-bit Linux distribution. Read the upstream installer before running
+it, then install from the official source:
 
 ```bash
-.venv/bin/python app.py
+curl -fsSL https://getcliff.dev/install.sh -o /tmp/install-cliff.sh
+less /tmp/install-cliff.sh
+sh /tmp/install-cliff.sh --data-dir /var/lib/cliff --server-root /srv/cliff/servers
 ```
 
-Production:
+The first browser visit creates the administrator account. Use a unique long
+password. Do not place that password in this repository.
+
+For a dedicated service account and boot startup, create `cliff`, put Cliff in
+`/opt/cliff`, copy `cliff.service.example` to `/etc/systemd/system/cliff.service`,
+and run:
 
 ```bash
-sudo systemctl status minecraft-panel
-sudo systemctl restart minecraft-panel
-sudo journalctl -u minecraft-panel -n 100
+sudo systemctl daemon-reload
+sudo systemctl enable --now cliff
 ```
 
-Before restarting after an update:
+The example exposes port 8080 on the host. Keep it private with LAN and
+NetBird; do not publish it through Playit, Cloudflare or router forwarding.
 
-```bash
-.venv/bin/pip install -r requirements.txt
-.venv/bin/pytest
-```
+Install NetBird using its official Linux instructions, sign the machine into
+your private NetBird network, and browse to `http://NETBIRD_IP:8080`.
 
-## Backups and Paper upgrades
+## Importing a server
 
-Open a server's **Version and backups** section from the dashboard.
+1. Stop the old server cleanly and confirm no Java process remains.
+2. Keep a separate verified backup.
+3. In Cliff, choose **Import server** and select the complete server folder.
+4. Confirm the detected server type, version, Java path, memory and port.
+5. Compare `world`, mods, plugins, properties, whitelist and operator files.
+6. Start it once, read the console, join with a real client, then stop it.
+7. Remove the old runtime only after every check passes.
 
-The Backups page creates a complete compressed copy of the registered
-container's persistent `/data` mount. The panel saves and stops Minecraft,
-checks current disk space, archives through Docker, verifies the archive and
-SHA-256 checksum, saves the Compose file and metadata, then starts the server
-again if it was running. Backups default to:
+Import the complete folder, not only the `world` directory. Player inventory,
+positions, advancements, statistics, dimensions, server configuration, mods
+and plugins live in several places.
+
+## Daily management
+
+- Start, stop and restart servers from Cliff's Overview page.
+- Stop the active server before starting the other one.
+- Use Console for Minecraft commands, not Linux commands.
+- Use Players for operators, bans and whitelist entries.
+- Use Files carefully; download or back up a file before editing it.
+- Create a Cliff backup before updates or configuration changes.
+- Keep Minecraft, loaders, mods and plugins at their current versions unless
+  an upgrade has been researched and backed up first.
+
+Whitelisting is currently disabled on both servers. Their existing
+`whitelist.json` entries are retained so they are available if the setting is
+enabled later.
+
+## Playit
+
+Open **Public Access** in Cliff, install the Playit agent, and claim it with
+your existing Playit account. Reuse existing tunnels when migrating:
 
 ```text
-/var/lib/minecraft-panel/backups/<server-id>/
+Paper:    127.0.0.1:25565
+Pixelmon: 127.0.0.1:25566
 ```
 
-For Paper, the Version page asks PaperMC's official downloads API for current
-stable releases. An upgrade is refused unless the target is newer, has a stable
-Paper build, uses suitable Java, has a persistent writable `/data` bind mount,
-has enough backup space, and the backup passes verification.
+Do not delete working tunnels before the replacement agent and a real client
+connection have been tested. Keeping the same tunnel assignments preserves the
+custom DNS names.
 
-An upgrade changes `VERSION` and `PAPER_BUILD` only in that registered Compose
-service. It never removes the `/data` mount. Modded Fabric, Forge, and NeoForge
-servers do not receive the normal Paper upgrade button.
+Cliff 0.3.3 manages the running Playit process, but does not automatically
+start that process after the Cliff daemon itself restarts. After a host reboot,
+open Public Access and press **Start agent** if it is stopped. This is an
+upstream limitation; this repository does not patch Cliff or add a replacement
+service.
 
-Upgrading can change world data. Do not "roll back" by only changing `VERSION`
-back. Use the strongly confirmed Restore action, which first preserves the
-current state and then restores both the pre-upgrade data and Compose file.
+## Backups
 
-Already-explored chunks are not regenerated during an upgrade. New terrain and
-generation features normally appear in chunks generated after the upgrade. The
-panel does not trim or delete chunks.
+Backups must live outside the live server folder. A useful backup contains the
+whole Paper or Pixelmon directory and must be created while the server is
+stopped or through Cliff's safe backup function.
 
-## Tests
+At minimum, verify:
 
 ```bash
-.venv/bin/pytest
+du -sh /srv/cliff/servers/Paper /srv/cliff/servers/Pixelmon
+find /srv/cliff/servers/Paper -type f | wc -l
+find /srv/cliff/servers/Pixelmon -type f | wc -l
 ```
 
-Tests cover authentication, CSRF, the JSON allowlist, resource calculations, memory parsing, Compose editing, server creation, RCON parsing, backups, upgrade safety, Playit metadata, and DNS guidance without controlling live Minecraft containers.
+Test restoration periodically. A backup that has never been restored is not a
+fully verified recovery plan.
+
+## Raspberry Pi 4 8 GB migration
+
+Use a 64-bit OS, an SSD, wired Ethernet where possible, active cooling, and a
+dedicated quality 5 V / 3 A USB-C power supply. A spare USB-A port on a shared
+charger is not recommended for unattended Minecraft hosting: voltage drop or
+shared power limits can throttle or corrupt storage.
+
+Recommended base choices:
+
+- Raspberry Pi OS Lite 64-bit or Ubuntu Server ARM64;
+- ARM64 Java 25 for this Paper server;
+- ARM64 Java 21 for Pixelmon;
+- the official Cliff Linux ARM64 release;
+- the official Playit Linux ARM64 agent installed by Cliff;
+- NetBird's ARM64 package;
+- SSD storage rather than a microSD card for live worlds.
+
+Cliff, Java, Playit and NetBird have ARM64 builds. Paper is Java and is expected
+to run. NeoForge and the installed Pixelmon JARs are Java archives and no
+architecture-specific native mod was found during this migration. Pixelmon on
+a Pi 4 still requires real-device testing: CPU performance will be below the
+OptiPlex, especially during generation, startup and busy modded gameplay.
+
+Run only one Minecraft server at a time. Start with `-Xms1G -Xmx5G`; reduce the
+maximum if the OS swaps or Java is killed. Do not assume that equal RAM means
+equal server performance.
+
+### Transfer procedure
+
+1. Install the same Cliff release, Java 21 and Java 25 on the Pi.
+2. Stop both servers and Cliff on the old host.
+3. Copy `/var/lib/cliff` and `/srv/cliff/servers` with ownership and timestamps.
+4. Copy genuine recovery backups separately if wanted.
+5. Fix ownership to the Pi's `cliff` user and group.
+6. Start Cliff, but leave both Minecraft servers stopped.
+7. Verify versions, Java paths, ports, worlds, mods, players and settings.
+8. Move or reclaim the existing Playit agent and keep the tunnel assignments.
+9. Because the public Playit targets stay the same, Cloudflare DNS normally
+   needs no change.
+10. Start and test Paper, stop it, then start and test Pixelmon.
+11. Confirm the original worlds and player inventories with a real client.
+
+Example transfer while everything is stopped:
+
+```bash
+sudo rsync -aHAX --numeric-ids /var/lib/cliff/ pi-host:/transfer/cliff-data/
+sudo rsync -aHAX --numeric-ids /srv/cliff/servers/ pi-host:/transfer/servers/
+```
+
+Do not blindly preserve numeric user IDs on the final destination. Move the
+files into their final locations and assign them to the new host's `cliff`
+account before starting Cliff.
+
+## Validation checklist
+
+- Cliff and NetBird are active after boot.
+- The dashboard is reachable only through trusted LAN/NetBird routes.
+- Paper reports Minecraft 26.2 and Paper build 120 on Java 25.
+- Pixelmon reports Minecraft 1.21.1, NeoForge 21.1.200 and Pixelmon 9.3.16 on
+  Java 21.
+- Each server loads its existing `world`.
+- Whitelist files contain the expected players and `white-list=false`.
+- Paper uses port 25565; Pixelmon uses port 25566.
+- Playit shows both existing tunnels and the correct local destinations.
+- Both custom domains work from a real Minecraft client.
+- Starting, console commands, player management, saving and stopping work.
+- Both servers are left stopped after migration testing.
+
+## Useful commands
+
+```bash
+sudo systemctl status cliff netbird
+sudo journalctl -u cliff -n 100 --no-pager
+sudo systemctl restart cliff
+sudo ss -ltnp | grep -E ':8080|:25565|:25566'
+```
+
+Restarting Cliff also stops its managed Playit child. Check Public Access after
+the restart and start the agent if needed.
+
+## Updates
+
+Read the [Cliff release notes](https://github.com/W1seGit/Cliff/releases) and
+[official documentation](https://getcliff.dev/docs) before updating. Back up
+`/var/lib/cliff` and both server directories first. Do not update Minecraft,
+Paper, NeoForge or Pixelmon merely because Cliff itself is being updated.
+
+## Security
+
+- Never commit Cliff's database, Playit secret, worlds, player files or logs.
+- Never expose the dashboard publicly without a properly secured design.
+- Keep Minecraft authentication in online mode.
+- Keep SSH key-based and restrict administrative access with NetBird.
+- Use DNS-only records for Minecraft; Cloudflare's HTTP proxy is not a
+  Minecraft proxy.
+
+This repository is documentation for one deployment. Cliff itself is developed
+and licensed by its upstream project.

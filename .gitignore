@@ -1,8 +1,13 @@
+# This repository contains documentation only.
+# Never commit local server data or credentials.
 .env
-.venv/
-__pycache__/
-.pytest_cache/
-*.pyc
-/config/servers.json
-/config/*.tmp
-/minecraft-panel.service
+*.toml
+*.db
+*.sqlite*
+*.log
+*.zip
+*.tar*
+world/
+world_*/
+servers/
+backups/
