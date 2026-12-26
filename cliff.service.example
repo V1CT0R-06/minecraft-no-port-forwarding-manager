@@ -3,6 +3,8 @@ Description=Cliff Minecraft Server Manager
 Documentation=https://getcliff.dev/docs
 Wants=network-online.target netbird.service
 After=network-online.target netbird.service
+RequiresMountsFor=/var/lib/cliff /srv/cliff/servers
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -10,11 +12,14 @@ User=cliff
 Group=cliff
 WorkingDirectory=/opt/cliff
 Environment=HOME=/var/lib/cliff
+Environment=CLIFF_HOST=127.0.0.1
+EnvironmentFile=-/etc/default/cliff
 Environment=CLIFF_MEMORY_LIMIT_MB=256
-ExecStart=/opt/cliff/cliff daemon --host 0.0.0.0 --port 8080 --data-dir /var/lib/cliff --server-root /srv/cliff/servers --web-dir /opt/cliff/web
+ExecStart=/opt/cliff/cliff daemon --host ${CLIFF_HOST} --port 8080 --data-dir /var/lib/cliff --server-root /srv/cliff/servers --web-dir /opt/cliff/web
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=120s
+KillMode=mixed
 KillSignal=SIGTERM
 UMask=0027
 NoNewPrivileges=true

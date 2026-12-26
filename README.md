@@ -58,8 +58,8 @@ The 1 GiB minimum avoids reserving the full heap at startup. The 5 GiB maximum
 leaves room on this 8 GB host for Linux, Cliff, Playit, NetBird and Java native
 memory. Recheck these values after moving to different hardware.
 
-Pixelmon's exact mod files are kept in its server folder. Do not update
-Minecraft, NeoForge or either Pixelmon JAR independently.
+The installed Pixelmon 9.3.16 universal JAR includes Pixelmon TCG 9.3.16.
+Keep that JAR, Minecraft and NeoForge paired at their existing versions.
 
 ### Public addresses
 
@@ -99,11 +99,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now cliff
 ```
 
-The example exposes port 8080 on the host. Keep it private with LAN and
-NetBird; do not publish it through Playit, Cloudflare or router forwarding.
-
-Install NetBird using its official Linux instructions, sign the machine into
-your private NetBird network, and browse to `http://NETBIRD_IP:8080`.
+The example initially binds port 8080 to loopback. Install NetBird using its
+official Linux instructions and follow the dashboard binding instructions in
+the [Pi runbook](docs/raspberry-pi-migration.md) to use it over NetBird.
 
 ## Importing a server
 
@@ -173,71 +171,11 @@ fully verified recovery plan.
 
 ## Raspberry Pi 4 8 GB migration
 
-Use a 64-bit OS, an SSD, wired Ethernet where possible, active cooling, and a
-dedicated quality 5 V / 3 A USB-C power supply. A spare USB-A port on a shared
-charger is not recommended for unattended Minecraft hosting: voltage drop or
-shared power limits can throttle or corrupt storage.
-
-Recommended base choices:
-
-- Raspberry Pi OS Lite 64-bit or Ubuntu Server ARM64;
-- ARM64 Java 25 for this Paper server;
-- ARM64 Java 21 for Pixelmon;
-- the official Cliff Linux ARM64 release;
-- the official Playit Linux ARM64 agent installed by Cliff;
-- NetBird's ARM64 package;
-- SSD storage rather than a microSD card for live worlds.
-
-Cliff, Java, Playit and NetBird have ARM64 builds. Paper is Java and is expected
-to run. NeoForge and the installed Pixelmon JARs are Java archives and no
-architecture-specific native mod was found during this migration. Pixelmon on
-a Pi 4 still requires real-device testing: CPU performance will be below the
-OptiPlex, especially during generation, startup and busy modded gameplay.
-
-Run only one Minecraft server at a time. Start with `-Xms1G -Xmx5G`; reduce the
-maximum if the OS swaps or Java is killed. Do not assume that equal RAM means
-equal server performance.
-
-### Transfer procedure
-
-1. Install the same Cliff release, Java 21 and Java 25 on the Pi.
-2. Stop both servers and Cliff on the old host.
-3. Copy `/var/lib/cliff` and `/srv/cliff/servers` with ownership and timestamps.
-4. Copy genuine recovery backups separately if wanted.
-5. Fix ownership to the Pi's `cliff` user and group.
-6. Start Cliff, but leave both Minecraft servers stopped.
-7. Verify versions, Java paths, ports, worlds, mods, players and settings.
-8. Move or reclaim the existing Playit agent and keep the tunnel assignments.
-9. Because the public Playit targets stay the same, Cloudflare DNS normally
-   needs no change.
-10. Start and test Paper, stop it, then start and test Pixelmon.
-11. Confirm the original worlds and player inventories with a real client.
-
-Example transfer while everything is stopped:
-
-```bash
-sudo rsync -aHAX --numeric-ids /var/lib/cliff/ pi-host:/transfer/cliff-data/
-sudo rsync -aHAX --numeric-ids /srv/cliff/servers/ pi-host:/transfer/servers/
-```
-
-Do not blindly preserve numeric user IDs on the final destination. Move the
-files into their final locations and assign them to the new host's `cliff`
-account before starting Cliff.
-
-## Validation checklist
-
-- Cliff and NetBird are active after boot.
-- The dashboard is reachable only through trusted LAN/NetBird routes.
-- Paper reports Minecraft 26.2 and Paper build 120 on Java 25.
-- Pixelmon reports Minecraft 1.21.1, NeoForge 21.1.200 and Pixelmon 9.3.16 on
-  Java 21.
-- Each server loads its existing `world`.
-- Whitelist files contain the expected players and `white-list=false`.
-- Paper uses port 25565; Pixelmon uses port 25566.
-- Playit shows both existing tunnels and the correct local destinations.
-- Both custom domains work from a real Minecraft client.
-- Starting, console commands, player management, saving and stopping work.
-- Both servers are left stopped after migration testing.
+The [Raspberry Pi migration runbook](docs/raspberry-pi-migration.md) covers
+headless installation, a read-only source audit, an optional live seed,
+the offline final copy, checksums, Playit credentials, Homepage, and testing
+both existing servers on the new hardware. The destination scripts are for
+Raspberry Pi OS Lite 64-bit on `homelab-minecraft`.
 
 ## Useful commands
 

@@ -1,4 +1,3 @@
-# This repository contains documentation only.
 # Never commit local server data or credentials.
 .env
 *.toml
@@ -11,3 +10,7 @@ world/
 world_*/
 servers/
 backups/
+cliff.token
+cliff-state.json
+restart-resume.json
+__pycache__/
