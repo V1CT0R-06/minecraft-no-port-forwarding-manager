@@ -13,7 +13,11 @@ vcgencmd measure_clock arm
 printf '\nMemory, swap and pressure\n'
 free -h
 swapon --show
-cat /proc/pressure/{cpu,memory,io}
+if [[ -r /proc/pressure/cpu && -r /proc/pressure/memory && -r /proc/pressure/io ]]; then
+    cat /proc/pressure/{cpu,memory,io}
+else
+    echo 'Kernel pressure statistics are unavailable. Review vmstat and the kernel log below.'
+fi
 printf '\nFilesystem and devices\n'
 df -hT / /var/lib/cliff /srv/cliff/servers
 lsblk -o NAME,TYPE,SIZE,FSTYPE,TRAN,ROTA,MOUNTPOINTS
