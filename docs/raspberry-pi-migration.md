@@ -42,14 +42,16 @@ Install the NetBird CLI from its official Debian repository. Enroll the Pi as a
 new persistent peer in the administrative group using the browser login or a
 short-lived one-time setup key. If using a key, put it in a temporary 0600 file
 and use `sudo netbird up --setup-key-file PATH`, then remove the file. Verify
-SSH over NetBird before closing the original LAN SSH connection. Confirm the Pi can reach the Dell on TCP 22. After Cliff is running, verify
-that the administration Pi and Homepage host can reach the new peer on
-TCP 8080. [NetBird Linux installation](https://docs.netbird.io/get-started/install/linux)
+SSH over NetBird before closing the original LAN SSH connection. Confirm the
+Pi can reach the migration storage host on TCP 22. After Cliff is running,
+verify that the administration Pi and Homepage host can reach the new peer
+on TCP 8080. [NetBird Linux installation](https://docs.netbird.io/get-started/install/linux)
 [NetBird setup keys](https://docs.netbird.io/manage/peers/bootstrap-via-config-file)
 
 Leave Cliff stopped and disabled through transfer and checksum verification.
 The unit binds to loopback by default. After verification, set
-`CLIFF_HOST=NEW_NETBIRD_IP` in `/etc/default/cliff` and enable the unit. It
+`CLIFF_HOST=NEW_NETBIRD_IP` in `/etc/default/cliff` and run
+`sudo systemctl enable --now cliff.service`. It
 retries binding if NetBird has not yet brought the address up at boot. Keep a
 loopback binding with SSH local port forwarding if direct dashboard access is
 unnecessary. Leave Playit as the only public route for Minecraft.
@@ -85,53 +87,79 @@ future recovery backup. `df -hT` and `df -i` on the mounted destination give
 the usable capacity after formatting. Do transfer planning over NetBird once
 the new hardware is available.
 
-## Seed and cut over
+## Capture before the original host goes offline
 
-Run the transfer script from the **new Pi**. Use an SSH account on the Dell
-that can run read-only `sudo -n rsync`, and pin the Dell's verified host key
-in the operator's `known_hosts` on the Pi. The `plan`, `seed`, `final`,
-`repair` and `verify` arguments below refer to the same source. If supplying
-an agent, use a temporary agent with only the migration identity, forward it
-only to the Pi during migration, and preserve its socket through sudo. With
-a key already available to the operator on the Pi, omit `--preserve-env`.
+Choose a reachable storage host with space for one copy, room for the largest
+incomplete transfer, and free space for its existing services. Keep the copy
+outside the repository in a directory ending in `migration-data`. The root
+of the copy has mode 0700 and retains original numeric UID/GID, file modes,
+timestamps, links, ACLs and extended attributes. Its `data` directory mirrors
+these absolute paths.
+
+| Path | Contents |
+|---|---|
+| `/srv/cliff/servers/Paper` | Complete Paper installation, world and player state |
+| `/srv/cliff/servers/Pixelmon` | Complete Pixelmon installation, world, TCG and Pokémon state |
+| `/var/lib/cliff` | Server registry, administrator authentication, settings and the managed Playit identity |
+| `/srv/minecraft/backups` | Existing recovery archives and their companion files |
+
+`reference` keeps the source `cliff.service` and any local drop-ins or
+`/etc/default/cliff` as reference. The Pi uses the repository's ARM64 unit
+and its own NetBird identity. Keep the two server directories and Cliff state
+owned by `cliff:cliff`, the database mode 0640 and `playit.toml` mode 0600. The capture excludes the source's managed Java
+cache, Playit executable and installation metadata, and run-only Cliff files.
+The script checks for and rejects a SQLite journal or WAL sidecar and validates
+the copied database. Keep `data`, `reference`, and `verification` together and
+private. `verification` contains file checksums and the source account mapping.
+
+On the storage host, pin the verified source host key. Use a source account
+with noninteractive `sudo` for `rsync` and the read-only filesystem checks.
+Stop both Minecraft servers using Cliff and wait for saves to finish. Cliff
+and Playit can remain active on the original machine while the games are
+stopped and the SQLite database is stable. Avoid changing Cliff settings
+during capture. With a temporary SSH agent holding only the migration key,
+preserve `SSH_AUTH_SOCK` through sudo if needed.
 
 ```bash
-sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh plan USER@SOURCE
-sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh seed USER@SOURCE
+sudo --preserve-env=SSH_AUTH_SOCK scripts/capture-migration.sh capture USER@SOURCE /path/to/migration-data
+sudo scripts/capture-migration.sh verify /path/to/migration-data
 ```
 
-`plan` dry-runs all three paths. The optional `seed` copies server trees and
-retained recovery backups while the source stays live. A live seed can have
-inconsistent world files until the offline copy completes. Both modes leave
-Cliff stopped on the Pi. Data flows directly to the Pi over SSH. `rsync`
-preserves modes, timestamps, hard links, sparse files, ACLs and xattrs. It maps
-the source `cliff` UID/GID to those of the Pi account and keeps other IDs
-numeric. Check those other IDs and any named ACL entries against the Pi's
-account database before relying on them. The destination installer creates a
-root-only `/srv/minecraft` parent so that archived settings and player data
-remain private while rsync preserves the original modes inside it.
+The capture uses resumable rsync and compares the stored directories,
+contents and metadata to the source with a checksum dry run. The separate
+`verify` command checks the sealed SHA-256 manifests, saved world files,
+SQLite registry and credential mode using the stored copy alone. After any
+further gameplay, save and stop the server, repeat `capture`, and repeat
+`verify` before powering off the original host. Rerun `capture` after an
+interruption. Use `repair` for a checksum-based transfer if the comparison
+finds differences with unchanged file sizes and timestamps. The mirror can
+remove deleted paths from its private replica. The source stays read-only.
 
-During the approved cutover window, stop the running server through Cliff
-and wait for world saves to complete. Stop source Cliff and confirm both
-Minecraft ports and the Playit process are down. Keep the Dell in that state
-while the Pi has the transferred Playit identity or authoritative worlds.
-Run the offline final copy and checksum pass.
+Once verification passes and the source has received no further changes,
+the original host can be unplugged. The new Pi will need to reach only the
+storage host and upstream providers. Retaining the old disk intact preserves
+an independent recovery option.
+
+## Restore from the private copy
+
+On the new Pi, use the same `install-pi.sh` setup above and keep `cliff.service`
+stopped and disabled. Mount the SSD at its final location before transferring.
+Allow space for the full copy, a partial transfer and future backups. Pin the
+storage host's SSH key and use a temporary key or a scoped forwarded agent.
+The operator on the storage host needs noninteractive `sudo` to read the
+root-owned copy. Revoke temporary SSH access after restoration.
 
 ```bash
-sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh final USER@SOURCE
-sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh verify USER@SOURCE
+sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh USER@STORAGE /path/to/migration-data
 ```
 
-The offline copy reconciles deletions on the Pi replica, copies the closed
-SQLite database, settings, and Playit identity and preserves the server
-folders and backup trees. It excludes the source's managed Java cache,
-Playit executable and install metadata, and run-only Cliff files. `verify`
-checks file contents and metadata with a checksum dry run, and checks SQLite
-integrity and the existence and mode of the credential file. If files differ,
-review the transfer, run `repair` for a checksum-based final sync, and repeat
-`verify`. These commands require source and destination services to be stopped.
-A source-side outage, transfer error or verification difference leaves Cliff
-stopped on the Pi until resolved.
+The restore pulls directly into the installed paths and maps only the
+original `cliff` UID/GID to the new account. Other ownership stays numeric.
+Review any named ACL entries against the Pi's accounts. The installer creates
+a root-only `/srv/minecraft` parent to protect archived player and settings
+data while rsync keeps the original modes inside it. The restore checks the
+manifest, compares the restored directory metadata and keeps the services
+stopped if a check fails. Rerun it with the same store to resume a transfer.
 
 ## Restore Cliff and Playit
 
@@ -144,7 +172,8 @@ stopped on the Pi until resolved.
    `playit-linux-aarch64` for Playit 0.17.1. The copied
    `/var/lib/cliff/tools/playit/playit.toml` identifies the existing agent.
    Keep it mode 0600 and within Cliff's private data directory. Before
-   starting the agent, confirm the Dell's agent is stopped. Keep database
+   starting the agent, confirm the original host is powered down or its agent
+   is stopped. Keep database
    contents and credentials out of output, Git, and shared transfer paths.
    [Playit 0.17.1](https://github.com/playit-cloud/playit-agent/releases/tag/v0.17.1)
 3. Press **Start agent**. Confirm that both existing tunnel assignments still
@@ -204,9 +233,9 @@ USB reset logs as part of the check. [Raspberry Pi thermal controls](https://www
 After acceptance, update the existing **Cliff** entry in Homepage's
 `services.yaml`. Set both `href` and `siteMonitor` to the new NetBird IP on
 port 8080. Verify the Homepage host can reach the address and check the card
-in the browser. Keep the Dell's data during the rollback period. If reverting
-before accepting gameplay on the Pi, stop Pi Minecraft and Cliff/Playit,
-start Cliff and its agent on the Dell, then start only the required server.
-If players have saved progress on the Pi, decide which host has the
-canonical state before anyone writes to the Dell again.
+in the browser. Check other monitoring configurations for the old address,
+then update any Minecraft dashboard checks. Preserve the sealed copy during
+acceptance. If testing fails, it remains the offline recovery baseline. If
+players have saved new progress on the Pi, preserve those changes before
+restoring from an older copy.
 [Homepage services configuration](https://gethomepage.dev/configs/services/)

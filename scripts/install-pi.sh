@@ -17,7 +17,7 @@ cliff_archive=cliff-$cliff_version-linux-arm64.zip
 
 apt-get update
 apt-get install --no-install-recommends -y \
-    ca-certificates curl unzip rsync sqlite3 file sysstat smartmontools \
+    ca-certificates curl unzip rsync python3 file sysstat smartmontools \
     openjdk-21-jre-headless openjdk-25-jre-headless
 
 if ! getent passwd cliff >/dev/null; then

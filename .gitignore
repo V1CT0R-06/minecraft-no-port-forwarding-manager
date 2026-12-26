@@ -14,3 +14,4 @@ cliff.token
 cliff-state.json
 restart-resume.json
 __pycache__/
+migration-data/

@@ -76,46 +76,19 @@ LAN DHCP changes do not affect friends because Playit makes the outbound
 connection. NetBird is independent of Playit and is only for private
 administration.
 
-## Fresh Linux installation
+## Install and restore Cliff
 
-Use a 64-bit Linux distribution. Read the upstream installer before running
-it, then install from the official source:
+Use the [Raspberry Pi installation and offline migration runbook](docs/raspberry-pi-migration.md)
+for `homelab-minecraft`. It installs the pinned ARM64 release, the two Java
+runtimes and the systemd unit, then restores the server folders, settings and
+Playit identity from a verified private copy on a separate storage host.
 
-```bash
-curl -fsSL https://getcliff.dev/install.sh -o /tmp/install-cliff.sh
-less /tmp/install-cliff.sh
-sh /tmp/install-cliff.sh --data-dir /var/lib/cliff --server-root /srv/cliff/servers
-```
-
-The first browser visit creates the administrator account. Use a unique long
-password. Do not place that password in this repository.
-
-For a dedicated service account and boot startup, create `cliff`, put Cliff in
-`/opt/cliff`, copy `cliff.service.example` to `/etc/systemd/system/cliff.service`,
-and run:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now cliff
-```
-
-The example initially binds port 8080 to loopback. Install NetBird using its
-official Linux instructions and follow the dashboard binding instructions in
-the [Pi runbook](docs/raspberry-pi-migration.md) to use it over NetBird.
-
-## Importing a server
-
-1. Stop the old server cleanly and confirm no Java process remains.
-2. Keep a separate verified backup.
-3. In Cliff, choose **Import server** and select the complete server folder.
-4. Confirm the detected server type, version, Java path, memory and port.
-5. Compare `world`, mods, plugins, properties, whitelist and operator files.
-6. Start it once, read the console, join with a real client, then stop it.
-7. Remove the old runtime only after every check passes.
-
-Import the complete folder, not only the `world` directory. Player inventory,
-positions, advancements, statistics, dimensions, server configuration, mods
-and plugins live in several places.
+For a fresh deployment on another supported platform, see the
+[official Cliff documentation](https://getcliff.dev/docs). To import into an
+empty Cliff installation, copy the complete stopped server folder and use
+**Import server** to select it. Check the detected version, Java executable,
+launch file, heap and port before starting it. The offline restoration
+retains both registry entries and their existing absolute paths.
 
 ## Daily management
 
@@ -169,13 +142,13 @@ find /srv/cliff/servers/Pixelmon -type f | wc -l
 Test restoration periodically. A backup that has never been restored is not a
 fully verified recovery plan.
 
-## Raspberry Pi 4 8 GB migration
+## Offline cutover
 
-The [Raspberry Pi migration runbook](docs/raspberry-pi-migration.md) covers
-headless installation, a read-only source audit, an optional live seed,
-the offline final copy, checksums, Playit credentials, Homepage, and testing
-both existing servers on the new hardware. The destination scripts are for
-Raspberry Pi OS Lite 64-bit on `homelab-minecraft`.
+With both source Minecraft servers stopped, capture and verify a single
+private copy before the original machine is unplugged. The migration runbook
+covers the capture, offline verification, restoration, both individual server
+tests, Playit and Homepage. The new Pi connects to the storage host for the
+restore. Git contains the scripts and procedures.
 
 ## Useful commands
 

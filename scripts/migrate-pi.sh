@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
-usage() {
-    echo 'Usage: sudo --preserve-env=SSH_AUTH_SOCK scripts/migrate-pi.sh {plan|seed|final|repair|verify} user@SOURCE' >&2
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=scripts/migration-common.sh
+source "$script_dir/migration-common.sh"
+
+if [[ $# != 2 ]]; then
+    echo 'Usage: sudo scripts/migrate-pi.sh user@STORAGE /path/to/migration-data' >&2
     exit 2
-}
-
-[[ $# == 2 ]] || usage
-mode=$1
-source_host=$2
-case "$mode" in plan|seed|final|repair|verify) ;; *) usage ;; esac
-[[ $source_host =~ ^[[:alnum:]_][[:alnum:]_.-]*@[[:alnum:]][[:alnum:].-]*$ ]] || usage
-
-fail() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $EUID == 0 && -n ${SUDO_USER:-} && $SUDO_USER != root ]] || fail 'Run via sudo from the destination SSH account.'
+fi
+storage_host=$1
+store=$2
+check_store_path "$store"
+setup_transport "$storage_host"
 [[ $(hostname -s) == homelab-minecraft && $(dpkg --print-architecture) == arm64 ]] || fail 'Run on the ARM64 destination homelab-minecraft.'
 [[ -f /etc/systemd/system/cliff.service && -x /opt/cliff/cliff ]] || fail 'Install destination Cliff first.'
 
-# Use the operator's SSH configuration, pinned known_hosts and optional forwarded agent.
-transport=(runuser -u "$SUDO_USER" -- ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no)
-remote() { "${transport[@]}" "$source_host" "$@"; }
-
+remote() { "${transport[@]}" "$storage_host" "$@"; }
+verification=$store/verification
 exec 9>/run/lock/cliff-pi-transfer.lock
 flock -n 9 || fail 'Another migration process is already running.'
-listeners=':(25565|25566)$'
+
 assert_destination_stopped() {
     local state sockets
     state=$(systemctl show -p ActiveState --value cliff.service)
@@ -32,103 +30,55 @@ assert_destination_stopped() {
         fail 'Keep the destination Cliff unit disabled during migration.'
     fi
     sockets=$(ss -H -ltn | awk '{print $4}')
-    if grep -Eq "$listeners" <<< "$sockets" || pgrep -u cliff -x 'java|playit|playit-cli|cliff' >/dev/null; then
+    if grep -Eq ':(25565|25566)$' <<< "$sockets" || pgrep -u cliff -x 'java|playit|playit-cli|cliff' >/dev/null; then
         fail 'Destination Minecraft, Playit or Cliff is still running.'
     fi
 }
 
-assert_source_stopped() {
-    remote bash -s <<'REMOTE'
+remote_seal() {
+    remote "sudo -n bash -s -- $store" <<'REMOTE'
 set -euo pipefail
-state=$(systemctl show -p ActiveState --value cliff.service)
-case "$state" in inactive|failed) ;; *) echo "Source Cliff is $state." >&2; exit 1 ;; esac
-sockets=$(ss -H -ltn | awk '{print $4}')
-if grep -Eq ':(25565|25566)$' <<< "$sockets" || pgrep -x 'playit|playit-cli' >/dev/null || pgrep -u cliff -x 'java|cliff' >/dev/null; then
-    echo 'Source Minecraft, Cliff or Playit is still running.' >&2
-    exit 1
-fi
+store=$1
+[[ $(realpath -- "$store") == "$store" && $(stat -c '%u:%a' "$store") == 0:700 ]]
+cd "$store/verification"
+sha256sum --check --quiet --strict seal.sha256 >/dev/null 2>&1
+sha256sum < seal.sha256
 REMOTE
 }
 
-server_root=/srv/cliff/servers
-state_root=/var/lib/cliff
-backup_root=/srv/minecraft/backups
-marker=/var/lib/.cliff-pi-migration-source
 assert_destination_stopped
-source_identity=$(remote bash -s <<'REMOTE'
-set -euo pipefail
-printf '%s %s %s\n' "$(cat /etc/machine-id)" "$(id -u cliff)" "$(id -g cliff)"
-REMOTE
-)
+seal=$(remote_seal) || fail 'The storage host does not have a verified migration copy.'
+source_identity=$(remote "sudo -n cat $verification/source")
+check_source_identity "$source_identity"
 read -r source_id source_uid source_gid <<< "$source_identity"
-[[ $source_id =~ ^[a-f0-9]{32}$ && $source_uid =~ ^[0-9]+$ && $source_gid =~ ^[0-9]+$ ]] || fail 'Could not identify source machine and Cliff account.'
-[[ $source_id != "$(cat /etc/machine-id)" ]] || fail 'Source and destination are the same machine.'
+[[ $source_id != "$(cat /etc/machine-id)" ]] || fail 'The destination has the same machine identity as the original source.'
 
-state_filters=(--exclude='/java/' --exclude='/tools/playit/playit' --exclude='/tools/playit/playit.download'
-    --exclude='/tools/playit/agent.json' --exclude='/cliff.pid' --exclude='/cliff-state.json'
-    --exclude='/cliff.token' --exclude='/restart-resume.json')
-
-for directory in "$server_root" "$state_root" "$backup_root"; do
-    [[ $(realpath -m -- "$directory") == "$directory" ]] || fail "Symlink in destination path $directory."
+marker=/var/lib/.cliff-pi-migration-source
+for tree in "${migration_trees[@]}"; do
+    [[ -d $tree && $(realpath -- "$tree") == "$tree" ]] || fail "Invalid local destination tree $tree."
+    if [[ ! -e $marker && -n $(find "$tree" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+        fail "Initial destination $tree must be empty."
+    fi
 done
 if [[ -f $marker ]]; then
     [[ $(cat "$marker") == "$source_id" ]] || fail 'The destination already contains a replica of a different source.'
 else
-    [[ $mode != verify ]] || fail 'Run a transfer before verification.'
-    for directory in "$server_root" "$state_root" "$backup_root"; do
-        if [[ -d $directory && -n $(find "$directory" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-            fail "Initial destination $directory must be empty."
-        fi
-    done
+    printf '%s\n' "$source_id" > "$marker"
 fi
 
-remote "sudo -n test -s $state_root/dashboard.sqlite && sudo -n test -d $server_root/Paper && sudo -n test -d $server_root/Pixelmon && sudo -n test -d $backup_root" ||
-    fail 'Source paths or noninteractive source sudo are unavailable.'
-if [[ $mode == final || $mode == repair || $mode == verify ]]; then
-    assert_source_stopped
-fi
-if [[ $mode == seed || $mode == final || $mode == repair ]]; then
-    (umask 077; printf '%s\n' "$source_id" > "$marker")
-fi
-
-rsync_options=(-aHAXS --modify-window=-1 --numeric-ids "--usermap=$source_uid:$(id -u cliff)" "--groupmap=$source_gid:$(id -g cliff)"
-    --protect-args -e "${transport[*]}" '--rsync-path=sudo -n rsync')
-case "$mode" in
-    plan) rsync_options+=(--dry-run --stats) ;;
-    seed) rsync_options+=(--partial-dir=.migration-partial --stats --info=progress2) ;;
-    final|repair) rsync_options+=(--delete-delay --partial-dir=.migration-partial --stats --info=progress2) ;;
-    verify) rsync_options+=(--delete --dry-run --checksum --out-format='%i') ;;
-esac
-if [[ $mode == repair ]]; then
-    rsync_options+=(--checksum)
-fi
-
-sync_tree() {
-    local directory=$1 differences status=0
-    shift
-    printf '%s %s\n' "$mode" "$directory"
-    if [[ $mode == verify ]]; then
-        differences=$(rsync "${rsync_options[@]}" "$@" "$source_host:$directory/" "$directory/")
-        [[ -z $differences ]] || fail "Checksum or metadata differences remain in $directory. Review a private itemized dry run."
-    else
-        rsync "${rsync_options[@]}" "$@" "$source_host:$directory/" "$directory/" || status=$?
-        if [[ $mode == seed && $status == 24 ]]; then
-            echo 'Source files changed during the live seed. The offline final pass reconciles them.' >&2
-        elif (( status != 0 )); then
-            return "$status"
-        fi
-    fi
-}
-
-sync_tree "$server_root"
-sync_tree "$backup_root"
-if [[ $mode != seed ]]; then
-    sync_tree "$state_root" "${state_filters[@]}"
-fi
-if [[ $mode == final || $mode == repair || $mode == verify ]]; then
-    assert_source_stopped
-    test "$(sqlite3 -readonly "$state_root/dashboard.sqlite" 'PRAGMA quick_check;')" = ok
-    test -s "$state_root/tools/playit/playit.toml"
-    [[ $(stat -c '%a' "$state_root/tools/playit/playit.toml") == 600 ]] ||
-        fail 'Review the destination Playit credential permissions before starting Cliff.'
-fi
+manifest=$(mktemp)
+trap 'unlink "$manifest"' EXIT
+remote "sudo -n cat $verification/data.sha256" > "$manifest"
+[[ -s $manifest ]] || fail 'The storage file manifest is empty.'
+transfer_options+=("--usermap=$source_uid:$(id -u cliff)" "--groupmap=$source_gid:$(id -g cliff)" '--rsync-path=sudo -n rsync')
+for tree in "${migration_trees[@]}"; do
+    printf 'Restoring %s\n' "$tree"
+    rsync "${transfer_options[@]}" --checksum --partial-dir=.migration-partial --delete-delay --stats "$storage_host:$store/data$tree/" "$tree/"
+    differences=$(rsync "${transfer_options[@]}" --dry-run --delete --out-format='%i' "$storage_host:$store/data$tree/" "$tree/")
+    [[ -z $differences ]] || fail "Directory or metadata differences remain in $tree."
+done
+check_manifest / "$manifest"
+check_payload ''
+assert_destination_stopped
+[[ $(remote_seal) == "$seal" ]] || fail 'The migration copy changed during restoration. Run the restore again.'
+printf '%s\n' 'Restored and verified the files. Start Cliff after configuring its dashboard bind address.'
