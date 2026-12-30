@@ -14,7 +14,7 @@ storage_host=$1
 store=$2
 check_store_path "$store"
 setup_transport "$storage_host"
-[[ $(hostname -s) == homelab-minecraft && $(dpkg --print-architecture) == arm64 ]] || fail 'Run on the ARM64 destination homelab-minecraft.'
+[[ $(hostname -s) == homelab-mc && $(dpkg --print-architecture) == arm64 ]] || fail 'Run on the ARM64 destination homelab-mc.'
 [[ -f /etc/systemd/system/cliff.service && -x /opt/cliff/cliff ]] || fail 'Install destination Cliff first.'
 
 remote() { "${transport[@]}" "$storage_host" "$@"; }

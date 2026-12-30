@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $(hostname -s) != homelab-minecraft || $EUID != 0 ]]; then
-    echo 'Run with sudo on homelab-minecraft.' >&2
+if [[ $(hostname -s) != homelab-mc || $EUID != 0 ]]; then
+    echo 'Run with sudo on homelab-mc.' >&2
     exit 1
 fi
 

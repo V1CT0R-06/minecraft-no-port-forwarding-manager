@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $EUID != 0 || $(hostname -s) != homelab-minecraft || $(dpkg --print-architecture) != arm64 ]]; then
-    echo 'Run with sudo on the ARM64 destination homelab-minecraft.' >&2
+if [[ $EUID != 0 || $(hostname -s) != homelab-mc || $(dpkg --print-architecture) != arm64 ]]; then
+    echo 'Run with sudo on the ARM64 destination homelab-mc.' >&2
     exit 1
 fi
 if systemctl is-active --quiet cliff.service; then
@@ -16,8 +16,8 @@ cliff_sha256=b0dcb5ea2cfb3806e8ba8ecf050afd979e27631c1a97b71c2f7e32fbc65567e3
 cliff_archive=cliff-$cliff_version-linux-arm64.zip
 
 apt-get update
-apt-get install --no-install-recommends -y \
-    ca-certificates curl unzip rsync python3 file sysstat smartmontools \
+DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
+    ca-certificates curl unzip rsync python3 file sysstat \
     openjdk-21-jre-headless openjdk-25-jre-headless
 
 if ! getent passwd cliff >/dev/null; then

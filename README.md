@@ -22,9 +22,10 @@ Friend's Minecraft client
 No router port forwarding is required. Friends do not need NetBird. NetBird is
 only the private route used by the administrator to open Cliff.
 
-## Current Mangualde installation
+## Current Raspberry Pi deployment
 
-The installed layout is:
+`homelab-mc` runs on a Raspberry Pi 4 with 8 GB RAM, Raspberry Pi OS Lite
+64-bit, a 32 GB microSD card and Wi-Fi. Its persistent layout is:
 
 ```text
 /opt/cliff/                 Cliff 0.3.3 program and web files
@@ -34,14 +35,9 @@ The installed layout is:
 /srv/minecraft/backups/     retained gameplay recovery backups
 ```
 
-Cliff runs as the unprivileged `cliff` account through `cliff.service`. The
-dashboard is available privately at:
-
-```text
-http://100.96.58.169:8080
-```
-
-That address is the machine's NetBird address. It is not a public website.
+Cliff starts at boot through `cliff.service` as the unprivileged `cliff`
+account. The dashboard binds to the Pi’s NetBird address on port 8080.
+Use `http://NETBIRD_IP:8080` from an authorized peer.
 
 ### Servers
 
@@ -51,8 +47,8 @@ That address is the machine's NetBird address. It is not a public website.
 | Pixelmon | Minecraft 1.21.1, NeoForge 21.1.200, Pixelmon/TCG 9.3.16 | 21 | 1–5 GiB | 25566 | disabled; five saved entries retained |
 
 Only one server is intended to run at a time. Cliff's dashboard blocks the
-normal Start button while another server runs. Cliff 0.3.3 does not enforce
-that rule against a deliberately crafted API request, so use the dashboard.
+normal Start button while another server runs. Treat this as a dashboard
+restriction and stop the active server before starting the other one.
 
 The 1 GiB minimum avoids reserving the full heap at startup. The 5 GiB maximum
 leaves room on this 8 GB host for Linux, Cliff, Playit, NetBird and Java native
@@ -79,7 +75,7 @@ administration.
 ## Install and restore Cliff
 
 Use the [Raspberry Pi installation and offline migration runbook](docs/raspberry-pi-migration.md)
-for `homelab-minecraft`. It installs the pinned ARM64 release, the two Java
+for `homelab-mc`. It installs the pinned ARM64 release, the two Java
 runtimes and the systemd unit, then restores the server folders, settings and
 Playit identity from a verified private copy on a separate storage host.
 

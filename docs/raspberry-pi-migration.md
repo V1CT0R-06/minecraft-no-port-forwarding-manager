@@ -4,7 +4,7 @@
 
 In Raspberry Pi Imager, choose **Raspberry Pi 4 → Raspberry Pi OS Lite (64-bit)**
 from the current Debian Trixie release.
-Flash the boot disk, preferably a USB 3 SSD, and set hostname `homelab-minecraft`,
+Flash the boot disk, preferably a USB 3 SSD, and set hostname `homelab-mc`,
 Wi-Fi SSID, Wi-Fi password and country. Create the administration user, enable
 SSH with public-key authentication and paste the administration machine's
 migration public key. Set the locale and time zone in Imager. Connect the SSD,
@@ -14,7 +14,7 @@ fails to boot, use a temporary Raspberry Pi OS microSD to check the bootloader
 and set USB boot order. [Imager](https://www.raspberrypi.com/documentation/computers/imager.html)
 [Pi 4 specifications](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/specifications/)
 
-Start with SSH to `homelab-minecraft.local` or its DHCP address from a machine
+Start with SSH to `homelab-mc.local` or its DHCP address from a machine
 that can reach the new Pi's LAN. Verify its ED25519 SSH fingerprint from the
 local console if needed. If the administration machine is on a different LAN,
 a reachable jump host on the Pi's LAN or a one-time local bootstrap is needed
@@ -193,15 +193,17 @@ stopped if a check fails. Rerun it with the same store to resume a transfer.
 
 Keep Raspberry Pi defaults for CPU frequency, voltage and JVM garbage
 collection initially. Keep each server's `-Xms1G -Xmx5G` and current
-view-distance and simulation-distance. Check the existing swap with
-`swapon --show`; if Raspberry Pi OS provides zram, retain its default initially.
+view-distance and simulation-distance. Check swap with `swapon --show`. The current Pi has the Raspberry Pi OS
+default 2 GiB zram swap. Measure Wi-Fi loss and run `vcgencmd get_throttled`
+under load. With a shared USB charger, check the 5 V output rating of both
+ports while both devices are connected.
 Measure active swap use under load with `vmstat`. Sustained swap-in or
 swap-out, memory pressure or any OOM event warrants investigation before
 calling the Pi ready. Leave ample RAM for Java native memory, Linux page
-cache, Cliff, Playit and NetBird. Review SSD SMART data using `smartctl --scan`
-and `smartctl -a DEVICE`, selecting `-d sat` if the USB enclosure requires
-it. If the bridge does not expose SMART, record that and use kernel I/O and
-USB reset logs as part of the check. [Raspberry Pi thermal controls](https://www.raspberrypi.com/documentation/computers/config_txt.html)
+cache, Cliff, Playit and NetBird. On the current microSD deployment, use `df -hT`, kernel I/O errors and
+`iostat -dx mmcblk0 2 4` during a real copy or server start. MicroSD offers
+no standard SMART report. For an SSD, install `smartmontools` separately if
+needed and read its SMART data with `smartctl -a DEVICE`. [Raspberry Pi thermal controls](https://www.raspberrypi.com/documentation/computers/config_txt.html)
 [Raspberry Pi firmware diagnostics](https://www.raspberrypi.com/documentation/computers/os.html)
 
 - Take an idle baseline and run `sudo scripts/pi-health.sh` during cold start,
